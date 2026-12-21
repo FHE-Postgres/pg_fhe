@@ -1,0 +1,16 @@
+include(FetchContent)
+
+set(SEAL_USE_ZLIB OFF CACHE BOOL "" FORCE)
+set(SEAL_USE_MSGSL OFF CACHE BOOL "" FORCE)
+set(SEAL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SEAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SEAL_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    SEAL
+    URL https://github.com/microsoft/SEAL/archive/refs/tags/v4.7.1.tar.gz
+    URL_HASH SHA256=49dfc5eed8274c1aaa7cb7ccfea9ec448f8896ce9305db949e27d89f4f752931
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(SEAL)
