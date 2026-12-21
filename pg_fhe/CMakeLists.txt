@@ -14,7 +14,7 @@ execute_process(COMMAND ${PG_CONFIG} --includedir-server
                 OUTPUT_VARIABLE PG_INCLUDEDIR_SERVER
                 OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-add_library(pg_fhe MODULE src/pg_fhe.cpp)
+add_library(pg_fhe MODULE src/pg_fhe.cpp src/ckks_ops.cpp)
 target_include_directories(pg_fhe PRIVATE ${PG_INCLUDEDIR_SERVER})
 target_link_libraries(pg_fhe SEAL::seal)
 set_target_properties(pg_fhe PROPERTIES PREFIX "")
