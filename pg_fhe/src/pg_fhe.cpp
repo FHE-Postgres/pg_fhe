@@ -1,70 +1,47 @@
-// Declare c++ libraries here
-#include "examples.h"
-#include <sstream>
+#include "ckks_ops.hpp"
+#include <climits>
 #include <string>
 
-using namespace std;
-using namespace seal;
-
 extern "C" {
-    // Declare C libraries here
     #include <postgres.h>
     #include <fmgr.h>
     #include <funcapi.h>
     #include <utils/builtins.h>
+    #include <utils/guc.h>
+}
 
+#include "guard.hpp"
+
+static int max_input_bytes = 1024 * 1024;
+
+extern "C" {
     PG_MODULE_MAGIC; // Macro for info on Postgres Version
+
+    void _PG_init(void) {
+        DefineCustomIntVariable("pg_fhe.max_input_bytes",
+                                "Largest bytea that pg_fhe functions will deserialize.",
+                                NULL, &max_input_bytes, 1024 * 1024, 0, INT_MAX,
+                                PGC_SUSET, GUC_UNIT_BYTE, NULL, NULL, NULL);
+    }
 
     PG_FUNCTION_INFO_V1(ckks_mult);
     Datum ckks_mult(PG_FUNCTION_ARGS) {
-        
-        /* Set encryption params */
-        EncryptionParameters params(scheme_type::ckks); 
-        size_t poly_modulus_degree = 8192;
-        params.set_poly_modulus_degree(poly_modulus_degree);
-        params.set_coeff_modulus(CoeffModulus::Create(poly_modulus_degree, {50, 30, 50}));
-        SEALContext context(params);
-        Evaluator evaluator(context); 
-        double scale = pow(2.0, 30);
-        CKKSEncoder encoder(context);
+        bytea *input = PG_GETARG_BYTEA_PP(0);
+        float8 factor = PG_GETARG_FLOAT8(1);
+        size_t input_size = VARSIZE_ANY_EXHDR(input);
+        const char *input_data = VARDATA_ANY(input);
 
-        // Get bytea and put in stringstream
-        stringstream data_stream;
-        bytea *input;
-        float8 factor;
-        input = PG_GETARG_BYTEA_PP(0); 
-        factor = PG_GETARG_FLOAT8(1);
-        size_t input_size = VARSIZE(input) - VARHDRSZ;
-        char * input_data = (char *) VARDATA(input);
+        if (input_size > (size_t) max_input_bytes)
+            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                            errmsg("pg_fhe: input is %zu bytes, larger than pg_fhe.max_input_bytes (%d)",
+                                   input_size, max_input_bytes)));
 
-        data_stream.write(input_data, input_size);
-
-        // Load relinearization keys and ciphertext
-        RelinKeys rlk;
-        Ciphertext encrypted;
-        rlk.load(context, data_stream);
-        encrypted.load(context, data_stream);
-
-        // Compute ciphertext * 2.0
-        Ciphertext encrypted_mult;
-        Plaintext coeff;
-        encoder.encode(factor, scale, coeff); 
-        evaluator.multiply_plain(encrypted, coeff, encrypted_mult);
-
-        // Relinearize and Rescale
-        evaluator.relinearize_inplace(encrypted_mult, rlk);
-        evaluator.rescale_to_next_inplace(encrypted_mult);
-
-        // Save Result
-        stringstream output_stream;
-        auto size_out = encrypted_mult.save(output_stream);
-        string tmp = output_stream.str();
-        const char* ctmp = tmp.c_str();
-        size_t len = tmp.length();
-
-        bytea * result = (bytea *) palloc(VARHDRSZ + len);
-        SET_VARSIZE(result, VARHDRSZ + len);
-        memcpy(VARDATA(result), ctmp, len);
-        PG_RETURN_BYTEA_P(result);
+        return pgfhe_guard([&]() -> Datum {
+            std::string out = pgfhe::legacy_mult(input_data, input_size, factor);
+            bytea *result = (bytea *) palloc(VARHDRSZ + out.size());
+            SET_VARSIZE(result, VARHDRSZ + out.size());
+            memcpy(VARDATA(result), out.data(), out.size());
+            PG_RETURN_BYTEA_P(result);
+        });
     }
-} 
+}
